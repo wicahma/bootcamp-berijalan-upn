@@ -41,10 +41,26 @@ export const SGetCounterById = async (id: number): Promise<IGlobalResponse> => {
     throw AppError.notFound("Counter not found");
   }
 
+  const activeQueue = await prisma.queue.findFirst({
+    where: {
+      counterId: id,
+      status: { in: ["CLAIMED", "CALLED"] },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  if (!activeQueue) {
+    throw AppError.notFound("No active queue found for this counter");
+  }
+
   return {
     status: true,
     message: "Counter retrieved successfully",
-    data: counter,
+    data: {
+      ...counter,
+      activeQueueNumber: activeQueue.number,
+      activeQueueStatus: activeQueue.status,
+    },
   };
 };
 

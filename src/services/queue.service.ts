@@ -73,6 +73,28 @@ export const SClaimQueue = async (): Promise<IGlobalResponse> => {
     queue_number: nextQueueNumber,
   });
 
+  const calledQueuePosition = await prisma.queue.count({
+    where: {
+      counterId: counter.id,
+      status: "CALLED",
+      createdAt: {
+        lt: queue.createdAt,
+      },
+    },
+  });
+
+  const waitingQueueCount = await prisma.queue.count({
+    where: {
+      counterId: counter.id,
+      status: "CLAIMED",
+      createdAt: {
+        lt: queue.createdAt,
+      },
+    },
+  });
+
+  const estimatedWaitTime = (calledQueuePosition + waitingQueueCount) * 5; // Assuming average service time is 5 minutes
+
   return {
     status: true,
     message: "Queue claimed successfully",
@@ -80,6 +102,8 @@ export const SClaimQueue = async (): Promise<IGlobalResponse> => {
       queueNumber: queue.number,
       counterName: queue.counter.name,
       counterId: queue.counter.id,
+      estimatedWaitTime: estimatedWaitTime, // in minutes
+      positionInQueue: waitingQueueCount + 1,
     },
   };
 };
@@ -161,25 +185,26 @@ export const SGetCurrentQueues = async (
       counterId: {
         in: counters.map((c) => c.id),
       },
+      status: { in: ["CALLED", "SERVED", "SKIPPED"] },
       counter: {
         isActive: includeInactive ? undefined : true,
         deletedAt: null,
       },
     },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
   });
 
-  const data = counters.map((counter) => ({
-    id: counter.id,
-    name: counter.name,
-    currentQueue: counter.currentQueue,
-    maxQueue: counter.maxQueue,
-    isActive: counter.isActive,
-    status:
-      currentQueues.find((q) => q.counterId === counter.id)?.status || null,
-  }));
-
-  console.log("Current queues:", data);
+  const data = counters.map((counter) => {
+    const currentQueue = currentQueues.find((q) => q.counterId === counter.id);
+    return {
+      id: counter.id,
+      isActive: counter.isActive,
+      name: counter.name,
+      currentQueue: currentQueue?.number,
+      maxQueue: counter.maxQueue,
+      status: currentQueue?.status || null,
+    };
+  });
 
   return {
     status: true,
@@ -384,4 +409,56 @@ export const SResetQueues = async (
       message: "All active queues reset successfully",
     };
   }
+};
+
+export const SSearchQueues = async (
+  search?: string | null
+): Promise<IGlobalResponse> => {
+  const queues = await prisma.queue.findMany({
+    where: {
+      OR: [
+        {
+          number: isNaN(Number(search)) ? undefined : Number(search),
+        },
+        {
+          counter: {
+            name: {
+              contains: search || undefined,
+              mode: "insensitive",
+            },
+            deletedAt: null,
+          },
+        },
+      ],
+      counter: {
+        isActive: true,
+        deletedAt: null,
+      },
+    },
+    include: {
+      counter: true,
+    },
+    orderBy: {
+      createdAt: "desc",
+    },
+    take: 20,
+  });
+
+  const data = queues.map((queue) => ({
+    id: queue.id,
+    queueNumber: queue.number,
+    status: queue.status,
+    counter: {
+      id: queue.counterId,
+      name: queue.counter.name,
+    },
+    createdAt: queue.createdAt,
+    updatedAt: queue.updatedAt,
+  }));
+
+  return {
+    status: true,
+    message: "Queues retrieved successfully",
+    data,
+  };
 };

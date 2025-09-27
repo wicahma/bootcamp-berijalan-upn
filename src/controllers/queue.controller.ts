@@ -7,6 +7,7 @@ import {
   SSkipQueue,
   SResetQueues,
   SGetMetrics,
+  SSearchQueues,
 } from "../services/queue.service";
 
 export const CClaimQueue = async (
@@ -60,6 +61,21 @@ export const CGetCurrentQueues = async (
 ): Promise<void> => {
   try {
     const result = await SGetCurrentQueues();
+
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const CSearchQueues = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { q } = req.query as { q?: string };
+    const result = await SSearchQueues(q);
 
     res.status(200).json(result);
   } catch (error) {
